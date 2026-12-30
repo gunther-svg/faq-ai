@@ -61,6 +61,80 @@ function extractJsonObject(raw: string): string {
   return trimmed;
 }
 
+function extractInteractionText(data: {
+  steps?: Array<{
+    type?: string;
+    content?: Array<{ type?: string; text?: string }>;
+  }>;
+  candidates?: Array<{
+    content?: { parts?: Array<{ text?: string }> };
+  }>;
+}): string {
+  const stepText = (data?.steps ?? [])
+    .filter((s) => s.type === "model_output")
+    .flatMap((s) => s.content ?? [])
+    .filter((c) => c.type === "text" && typeof c.text === "string")
+    .map((c) => c.text ?? "")
+    .join("");
+  if (stepText) return stepText;
+
+  return (
+    data?.candidates?.[0]?.content?.parts
+      ?.map((p) => p.text ?? "")
+      .join("") ?? ""
+  );
+}
+
+async function callGeminiInteraction(params: {
+  apiKey: string;
+  system: string;
+  prompt: string;
+  temperature?: number;
+}): Promise<string> {
+  const primary = process.env.GEMINI_CHAT_MODEL || "gemini-4-hydrogen";
+  const fallback = process.env.GEMINI_FALLBACK_MODEL || "gemini-3.5-flash-lite";
+  const models = primary === fallback ? [primary] : [primary, fallback];
+  const combinedInput = `${params.system}\n\n---\n\n${params.prompt}`;
+
+  let lastError = "Gemini Interactions API failed";
+  for (const model of models) {
+    const res = await fetch(
+      "https://generativelanguage.googleapis.com/v1beta/interactions",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": params.apiKey,
+        },
+        body: JSON.stringify({
+          model,
+          input: combinedInput,
+          generation_config: {
+            temperature: params.temperature ?? 0.3,
+          },
+        }),
+      }
+    );
+
+    if (res.ok) {
+      const data = await res.json();
+      const text = extractInteractionText(data);
+      if (text) return text;
+      lastError = `Gemini model ${model} returned empty output`;
+      continue;
+    }
+
+    const errText = await res.text();
+    lastError = `Gemini error (${res.status}) on ${model}: ${errText.slice(0, 300)}`;
+    // Fall back on transient availability / rate-limit / missing model errors
+    if (res.status !== 503 && res.status !== 429 && res.status !== 404) {
+      break;
+    }
+  }
+
+  throw new Error(lastError);
+}
+
 export async function generateText(params: {
   system: string;
   prompt: string;
@@ -71,30 +145,12 @@ export async function generateText(params: {
 
   if (provider === "gemini") {
     const apiKey = process.env.GEMINI_API_KEY!;
-    const model = process.env.GEMINI_CHAT_MODEL || "gemini-2.5-flash";
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: params.system }] },
-          contents: [{ role: "user", parts: [{ text: params.prompt }] }],
-          generationConfig: {
-            temperature: params.temperature ?? 0.3,
-          },
-        }),
-      }
-    );
-    if (!res.ok) {
-      const errText = await res.text();
-      throw new Error(`Gemini error (${res.status}): ${errText.slice(0, 300)}`);
-    }
-    const data = await res.json();
-    const text =
-      data?.candidates?.[0]?.content?.parts
-        ?.map((p: { text?: string }) => p.text ?? "")
-        .join("") ?? "";
+    const text = await callGeminiInteraction({
+      apiKey,
+      system: params.system,
+      prompt: params.prompt,
+      temperature: params.temperature ?? 0.3,
+    });
     return { text, provider };
   }
 
@@ -107,7 +163,7 @@ export async function generateText(params: {
     ? process.env.AI_GATEWAY_API_KEY!
     : process.env.OPENAI_API_KEY!;
   const model = isGateway
-    ? process.env.AI_GATEWAY_CHAT_MODEL || "google/gemini-2.5-flash"
+    ? process.env.AI_GATEWAY_CHAT_MODEL || "google/gemini-3.5-flash-lite"
     : process.env.OPENAI_CHAT_MODEL || "gpt-4o-mini";
 
   const res = await fetch(`${baseUrl}/chat/completions`, {
@@ -147,31 +203,12 @@ export async function generateStructured<T>(params: {
 
   if (provider === "gemini") {
     const apiKey = process.env.GEMINI_API_KEY!;
-    const model = process.env.GEMINI_CHAT_MODEL || "gemini-2.5-flash";
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: strictSystem }] },
-          contents: [{ role: "user", parts: [{ text: params.prompt }] }],
-          generationConfig: {
-            temperature: params.temperature ?? 0.25,
-            responseMimeType: "application/json",
-          },
-        }),
-      }
-    );
-    if (!res.ok) {
-      const errText = await res.text();
-      throw new Error(`Gemini structured error (${res.status}): ${errText.slice(0, 300)}`);
-    }
-    const json = await res.json();
-    const raw =
-      json?.candidates?.[0]?.content?.parts
-        ?.map((p: { text?: string }) => p.text ?? "")
-        .join("") ?? "{}";
+    const raw = await callGeminiInteraction({
+      apiKey,
+      system: strictSystem,
+      prompt: params.prompt,
+      temperature: params.temperature ?? 0.25,
+    });
     const parsed = JSON.parse(extractJsonObject(raw));
     return { data: params.schema.parse(parsed), provider };
   }
@@ -184,7 +221,7 @@ export async function generateStructured<T>(params: {
     ? process.env.AI_GATEWAY_API_KEY!
     : process.env.OPENAI_API_KEY!;
   const model = isGateway
-    ? process.env.AI_GATEWAY_CHAT_MODEL || "google/gemini-2.5-flash"
+    ? process.env.AI_GATEWAY_CHAT_MODEL || "google/gemini-3.5-flash-lite"
     : process.env.OPENAI_CHAT_MODEL || "gpt-4o-mini";
 
   const res = await fetch(`${baseUrl}/chat/completions`, {
@@ -232,10 +269,13 @@ export async function embedTexts(
       const embeddings: (number[] | null)[] = [];
       for (const text of texts) {
         const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:embedContent?key=${encodeURIComponent(apiKey)}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:embedContent`,
           {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+              "Content-Type": "application/json",
+              "x-goog-api-key": apiKey,
+            },
             body: JSON.stringify({
               model: `models/${model}`,
               content: { parts: [{ text: text.slice(0, 8000) }] },
