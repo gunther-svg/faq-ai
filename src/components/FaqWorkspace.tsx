@@ -63,6 +63,9 @@ export function FaqWorkspace({
   const [reindexing, setReindexing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [embedAccent, setEmbedAccent] = useState("#4338ca");
+  const [embedPosition, setEmbedPosition] = useState<"right" | "left">("right");
+  const [copiedEmbed, setCopiedEmbed] = useState(false);
 
   // Gap draft modal state
   const [activeGap, setActiveGap] = useState<UnansweredGap | null>(null);
@@ -368,8 +371,10 @@ export function FaqWorkspace({
     }
   }
 
-  const shareUrl =
-    typeof window !== "undefined" ? `${window.location.origin}/f/${doc.slug}` : `/f/${doc.slug}`;
+  const origin =
+    typeof window !== "undefined" ? window.location.origin : "https://faq-ai-eight.vercel.app";
+  const shareUrl = `${origin}/f/${doc.slug}`;
+  const embedSnippet = `<script src="${origin}/embed.js" data-slug="${doc.slug}" data-accent="${embedAccent}" data-position="${embedPosition}" async></script>`;
 
   return (
     <div className="space-y-5">
@@ -929,6 +934,78 @@ export function FaqWorkspace({
                 ))}
               </div>
             )}
+          </div>
+
+          {/* Embeddable Widget Card */}
+          <div className="md:col-span-2 rounded-2xl border border-indigo-200 bg-white p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-semibold text-gray-900">
+                  Embed Widget on Any Website
+                </h2>
+                <p className="mt-0.5 text-xs text-gray-600">
+                  Paste one &lt;script&gt; tag before &lt;/body&gt; on any client site. Uses Shadow DOM so styles never clash, and stays strictly grounded in your published FAQ.
+                </p>
+              </div>
+              {(!doc.published_version_id || doc.visibility === "private") && (
+                <span className="rounded-full bg-amber-100 px-3 py-1 text-[11px] font-medium text-amber-800">
+                  Publish &amp; set to Unlisted or Public to activate
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4 text-xs">
+              <label className="inline-flex items-center gap-2 font-medium text-gray-700">
+                Accent color
+                <input
+                  type="color"
+                  value={embedAccent}
+                  onChange={(e) => setEmbedAccent(e.target.value)}
+                  className="h-7 w-9 cursor-pointer rounded border border-gray-300 bg-white p-0.5"
+                />
+                <span className="font-mono text-gray-500">{embedAccent}</span>
+              </label>
+
+              <div className="inline-flex items-center gap-1.5">
+                <span className="font-medium text-gray-700">Corner:</span>
+                {(["right", "left"] as const).map((pos) => (
+                  <button
+                    key={pos}
+                    type="button"
+                    onClick={() => setEmbedPosition(pos)}
+                    className={`rounded-lg border px-2.5 py-1 text-xs font-medium capitalize transition ${
+                      embedPosition === pos
+                        ? "border-indigo-600 bg-indigo-50 text-indigo-700"
+                        : "border-gray-200 text-gray-600 hover:bg-gray-50"
+                    }`}
+                  >
+                    Bottom {pos}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-800 bg-[#0b1020] px-4 py-3">
+              <code className="flex-1 min-w-[200px] overflow-x-auto text-xs text-indigo-200 font-mono whitespace-nowrap">
+                {embedSnippet}
+              </code>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard.writeText(embedSnippet);
+                  setCopiedEmbed(true);
+                  setTimeout(() => setCopiedEmbed(false), 1800);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 hover:bg-indigo-50 transition"
+              >
+                {copiedEmbed ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )}
+                {copiedEmbed ? "Copied" : "Copy snippet"}
+              </button>
+            </div>
           </div>
         </div>
       )}
