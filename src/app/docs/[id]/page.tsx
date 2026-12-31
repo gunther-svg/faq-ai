@@ -32,6 +32,7 @@ export default async function DocWorkspacePage({
     { data: items },
     { data: versions },
     { data: gaps },
+    { data: channels },
   ] = await Promise.all([
     supabase
       .from("faq_categories")
@@ -53,6 +54,11 @@ export default async function DocWorkspacePage({
       .select("*")
       .eq("doc_id", id)
       .order("hit_count", { ascending: false }),
+    supabase
+      .from("faq_channels")
+      .select("*")
+      .eq("doc_id", id)
+      .order("created_at", { ascending: true }),
   ]);
 
   return (
@@ -65,6 +71,7 @@ export default async function DocWorkspacePage({
           initialItems={items ?? []}
           initialVersions={versions ?? []}
           initialGaps={gaps ?? []}
+          initialChannels={channels ?? []}
         />
       </main>
     </div>

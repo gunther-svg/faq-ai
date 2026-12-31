@@ -133,3 +133,16 @@ export interface RagAnswerResponse {
   gap_logged: boolean;
   provider: string;
 }
+
+export interface FaqChannel {
+  id: string;
+  doc_id: string;
+  channel_type: "whatsapp" | "email";
+  identifier: string;
+  config_json: {
+    handoff_contact?: string;
+  };
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}

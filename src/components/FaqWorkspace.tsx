@@ -5,8 +5,10 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { toHtml, toMarkdown } from "@/lib/export";
 import { RagChatPanel } from "@/components/RagChatPanel";
+import { ChannelsCard } from "@/components/ChannelsCard";
 import type {
   FaqCategory,
+  FaqChannel,
   FaqDoc,
   FaqItem,
   FaqVersion,
@@ -40,6 +42,7 @@ interface Props {
   initialItems: FaqItem[];
   initialVersions: FaqVersion[];
   initialGaps: UnansweredGap[];
+  initialChannels: FaqChannel[];
 }
 
 export function FaqWorkspace({
@@ -48,6 +51,7 @@ export function FaqWorkspace({
   initialItems,
   initialVersions,
   initialGaps,
+  initialChannels,
 }: Props) {
   const [doc, setDoc] = useState<FaqDoc>(initialDoc);
   const [categories, setCategories] = useState<FaqCategory[]>(initialCategories);
@@ -1007,6 +1011,14 @@ export function FaqWorkspace({
               </button>
             </div>
           </div>
+
+          {/* WhatsApp & Email Auto-Reply Channels */}
+          <ChannelsCard
+            docId={doc.id}
+            origin={origin}
+            initialChannels={initialChannels}
+            isPublishedPublic={Boolean(doc.published_version_id && doc.visibility !== "private")}
+          />
         </div>
       )}
     </div>
